@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(RLUPKTool LANGUAGES CXX)
 
-set(PLUGIN_VERSION "0.0.0-dev" CACHE STRING "Version that the plugin shows")
-
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -24,7 +22,6 @@ add_library(RLUPKTool MODULE
     src/RLUPKToolWidget.cpp
 )
 target_include_directories(RLUPKTool PRIVATE include)
-target_compile_definitions(RLUPKTool PRIVATE PLUGIN_VERSION="${PLUGIN_VERSION}")
 target_link_libraries(RLUPKTool PRIVATE RLUPKCore Qt6::Core Qt6::Gui Qt6::Widgets)
 
 install(TARGETS RLUPKTool DESTINATION .)

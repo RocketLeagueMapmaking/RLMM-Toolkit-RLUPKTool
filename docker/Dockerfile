@@ -45,7 +45,6 @@ RUN curl -fSL -o C:\cmake.zip https://github.com/Kitware/CMake/releases/download
  && setx /M PATH "%PATH%;C:\cmake\bin"
 
 ENV CMAKE_PREFIX_PATH=${QT_ROOT_DIR}
-ENV PLUGIN_VERSION=0.0.0-dev
 
 # MSVC's linker appends this to its options. Without it, the linker runs rc.exe to embed a manifest,
 # which fails in the container with LNK1327. Plugins do not need a manifest.
@@ -56,6 +55,6 @@ ENV _LINK_=/MANIFEST:NO
 WORKDIR C:\plugin
 CMD robocopy C:\src C:\plugin /MIR /XD .git build dist /NFL /NDL /NJH /NJS `
   & (if errorlevel 8 exit 1) `
-  & cmake -B build -DPLUGIN_VERSION=%PLUGIN_VERSION% `
+  & cmake -B build `
  && cmake --build build --config Release --parallel `
  && cmake --install build --config Release --prefix C:\src\dist

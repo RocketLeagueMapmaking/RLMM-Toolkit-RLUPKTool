@@ -39,6 +39,16 @@ QSettings settings() {
     return QSettings("RLMM", "RLUPKTool");
 }
 
+// Where the game has its packages, or an empty string if the toolkit does not know the game's folder
+QString defaultPackagesFolder() {
+    const QString game = QSettings("RLMM", "RLMMToolkit").value("rocketLeaguePath").toString();
+    if (game.isEmpty()) {
+        return {};
+    }
+    const QString packages = QDir(game).filePath("TAGame/CookedPCConsole");
+    return QDir(packages).exists() ? packages : game;
+}
+
 // A setting that can be typed or browsed for
 QHBoxLayout* createRow(const QString& label, QLineEdit& edit, QPushButton& button) {
     auto* row = new QHBoxLayout();
@@ -68,7 +78,6 @@ RLUPKToolWidget::RLUPKToolWidget(QWidget* parent) :
     QWidget(parent)
 {
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(new QLabel(QString("Version %1").arg(PLUGIN_VERSION)));
     layout->addWidget(createPackagesBox(), 1);
     layout->addWidget(createKeysBox());
     layout->addWidget(createOutputBox());
@@ -102,7 +111,8 @@ QGroupBox* RLUPKToolWidget::createPackagesBox() {
         }
         });
     connect(&mFolderButton, &QPushButton::clicked, this, [this]() {
-        const QString folder = QFileDialog::getExistingDirectory(this, "Folder with packages", mFolderEdit.text());
+        const QString current = mFolderEdit.text().isEmpty() ? defaultPackagesFolder() : mFolderEdit.text();
+        const QString folder = QFileDialog::getExistingDirectory(this, "Folder with packages", current);
         if (!folder.isEmpty()) {
             mFolderEdit.setText(QDir::toNativeSeparators(folder));
             listPackages();
