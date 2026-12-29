@@ -53,7 +53,7 @@ QString describe(rlupk::DecryptResult result) {
     case rlupk::DecryptResult::NotEncrypted:
         return "Not encrypted, skipped";
     case rlupk::DecryptResult::NoMatchingKey:
-        return "None of the keys fits";
+        return "No matching key";
     case rlupk::DecryptResult::Canceled:
         return "Canceled";
     }
@@ -329,7 +329,7 @@ void RLUPKToolWidget::onDecryptClicked() {
 
     QList<Job> jobs;
     for (QTreeWidgetItem* item : mRunning) {
-        item->setText(ResultColumn, "Waiting");
+        item->setText(ResultColumn, "Queued");
         const QString name = item->text(PackageColumn);
         jobs.append({ input.filePath(name), output.filePath(QFileInfo(name).completeBaseName() + DECRYPTED_SUFFIX) });
     }
