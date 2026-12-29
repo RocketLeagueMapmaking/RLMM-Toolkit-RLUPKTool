@@ -1,26 +1,26 @@
-#include "ExamplePlugin.hpp"
+#include "RLUPKTool.hpp"
 
-QWidget& ExamplePlugin::widget() {
+QWidget& RLUPKTool::widget() {
     return mWidget;
 }
 
 // The title of the plugin's tab
-QString ExamplePlugin::name() const {
-    return "Example Plugin";
+QString RLUPKTool::name() const {
+    return "RLUPKTool";
 }
 
 // Not used yet. The toolkit finds updates by the tag of the latest GitHub release.
-int ExamplePlugin::version() const {
+int RLUPKTool::version() const {
     return 1;
 }
 
 // The toolkit does not call these four yet. Until it does, set things up in the constructor of
 // the plugin or its widget, and clean up in the destructor.
 
-void ExamplePlugin::initialize() {}
+void RLUPKTool::initialize() {}
 
-void ExamplePlugin::start() {}
+void RLUPKTool::start() {}
 
-void ExamplePlugin::stop() {}
+void RLUPKTool::stop() {}
 
-void ExamplePlugin::shutdown() {}
+void RLUPKTool::shutdown() {}

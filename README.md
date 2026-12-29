@@ -1,37 +1,36 @@
-# Example Plugin
+# RLUPKTool
 
-A starting point for plugins for [RLMM Toolkit](https://github.com/RocketLeagueMapmaking/RLMM-Toolkit).
-It does nothing useful, but it has short examples of things that plugins often need:
+A plugin for [RLMM Toolkit](https://github.com/RocketLeagueMapmaking/RLMM-Toolkit) that decrypts and
+decompresses Rocket League's `.upk` files. It is a C++ version of RLUPKT.
 
-- a button
-- a setting that is remembered
-- choosing a file
-- work in the background
+## Use
 
-They are all in `ExamplePluginWidget.cpp`. `ExamplePlugin.cpp` is what the toolkit loads.
+1. Choose Rocket League's `TAGame\CookedPCConsole` folder, and check the packages that you need.
+2. Enter an AES-256 key, or load RLUPKT's `keys.txt`. The plugin does not come with a key. It
+   remembers yours on this PC, unencrypted.
+3. Choose an output folder, and press Decrypt.
 
-## Make it yours
+`Example.upk` becomes `Example_decrypted.upk`, which replaces an older one.
 
-1. Rename everything. In Git Bash, with your plugin's name in the first line (letters and digits only):
+## Code
 
-   ```bash
-   NAME=MyPlugin
-   git ls-files | grep ExamplePlugin | while read -r f; do git mv "$f" "${f//ExamplePlugin/$NAME}"; done
-   git grep -l ExamplePlugin | xargs sed -b -i "s/ExamplePlugin/$NAME/g"
-   ```
+- `core` has everything about packages. It does not use Qt, so other tools can use it as well:
 
-2. Change the title of the tab in `name()`.
-3. Replace the examples and this file.
+  ```cmake
+  add_subdirectory(core)
+  target_link_libraries(MyTool PRIVATE RLUPKCore)
+  ```
+
+  ```cpp
+  #include "UpkPackage.hpp"
+
+  rlupk::decryptFile("Example.upk", "Example_decrypted.upk", { key });
+  ```
+
+- `src/RLUPKToolWidget.cpp` is the tab.
+- `src/RLUPKTool.cpp` is what the toolkit loads.
 
 Do not change `RLMMInterface.hpp`. It has to match the one in RLMM Toolkit.
-
-## Look
-
-The toolkit styles the standard Qt widgets of all plugins, so yours looks right without any work:
-
-- Put related widgets in a `QGroupBox`. It becomes a card with a title.
-- Call `setDefault(true)` on the main button to make it green.
-- Leave out colors and style sheets. They replace the toolkit's look instead of adding to it.
 
 ## Build
 
@@ -62,5 +61,3 @@ Qt refuses to load a plugin that was built with a newer minor version than the t
 ## Release
 
 Push a tag such as `1.0.0`. GitHub Actions builds the plugin and attaches a zip to a new release.
-In the toolkit, the Plugins tab can then add the plugin by the address of its GitHub repository,
-and offers an update whenever there is a release with a higher version.

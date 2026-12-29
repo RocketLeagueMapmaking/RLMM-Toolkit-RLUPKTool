@@ -1,0 +1,377 @@
+#include "RLUPKToolWidget.hpp"
+
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLocale>
+#include <QMessageBox>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+
+#include <exception>
+#include <initializer_list>
+#include <utility>
+
+#include "KeyParser.hpp"
+#include "UpkPackage.hpp"
+
+namespace {
+
+enum Column { PackageColumn, SizeColumn, ResultColumn, ColumnCount };
+
+const char* const DECRYPTED_SUFFIX = "_decrypted.upk";
+
+struct Job {
+    QString input;
+    QString output;
+};
+
+// Not next to the DLL, because the toolkit deletes that folder when it updates the plugin.
+QSettings settings() {
+    return QSettings("RLMM", "RLUPKTool");
+}
+
+// A setting that can be typed or browsed for
+QHBoxLayout* createRow(const QString& label, QLineEdit& edit, QPushButton& button) {
+    auto* row = new QHBoxLayout();
+    row->addWidget(new QLabel(label));
+    row->addWidget(&edit, 1);
+    row->addWidget(&button);
+    return row;
+}
+
+QString describe(rlupk::DecryptResult result) {
+    switch (result) {
+    case rlupk::DecryptResult::Decrypted:
+        return "Decrypted";
+    case rlupk::DecryptResult::NotEncrypted:
+        return "Not encrypted, skipped";
+    case rlupk::DecryptResult::NoMatchingKey:
+        return "None of the keys fits";
+    case rlupk::DecryptResult::Canceled:
+        return "Canceled";
+    }
+    return {};
+}
+
+}
+
+RLUPKToolWidget::RLUPKToolWidget(QWidget* parent) :
+    QWidget(parent)
+{
+    auto* layout = new QVBoxLayout(this);
+    layout->addWidget(new QLabel(QString("Version %1").arg(PLUGIN_VERSION)));
+    layout->addWidget(createPackagesBox(), 1);
+    layout->addWidget(createKeysBox());
+    layout->addWidget(createOutputBox());
+
+    connect(this, &RLUPKToolWidget::packageStarted, this, [this](int index) {
+        mRunning[index]->setText(ResultColumn, "Decrypting...");
+        });
+    connect(this, &RLUPKToolWidget::packageFinished, this, &RLUPKToolWidget::onPackageFinished);
+
+    listPackages();
+}
+
+// Uninstalling a plugin deletes its widget while the toolkit keeps running, so stop everything
+// that still uses the widget here.
+RLUPKToolWidget::~RLUPKToolWidget() {
+    if (mWorker) {
+        mWorker->requestInterruption();
+        mWorker->wait();
+    }
+}
+
+// ---------- packages ----------
+
+QGroupBox* RLUPKToolWidget::createPackagesBox() {
+    mFolderEdit.setPlaceholderText("Rocket League's TAGame\\CookedPCConsole folder");
+    mFolderEdit.setText(settings().value("folder").toString());
+    mFolderButton.setText("Browse...");
+    connect(&mFolderEdit, &QLineEdit::editingFinished, this, [this]() {
+        if (mFolderEdit.text() != settings().value("folder").toString()) {
+            listPackages();
+        }
+        });
+    connect(&mFolderButton, &QPushButton::clicked, this, [this]() {
+        const QString folder = QFileDialog::getExistingDirectory(this, "Folder with packages", mFolderEdit.text());
+        if (!folder.isEmpty()) {
+            mFolderEdit.setText(QDir::toNativeSeparators(folder));
+            listPackages();
+        }
+        });
+
+    mFilterEdit.setPlaceholderText("Filter by name");
+    mFilterEdit.setClearButtonEnabled(true);
+    mCheckButton.setText("Check all");
+    mCheckButton.setToolTip("Checks the packages that match the filter");
+    mUncheckButton.setText("Uncheck all");
+    mUncheckButton.setToolTip("Unchecks the packages that match the filter");
+    connect(&mFilterEdit, &QLineEdit::textChanged, this, &RLUPKToolWidget::applyFilter);
+    connect(&mCheckButton, &QPushButton::clicked, this, [this]() { setAllChecked(true); });
+    connect(&mUncheckButton, &QPushButton::clicked, this, [this]() { setAllChecked(false); });
+
+    mPackages.setHeaderLabels({ "Package", "Size", "Result" });
+    mPackages.setRootIsDecorated(false);
+    mPackages.setUniformRowHeights(true);
+    mPackages.setColumnWidth(PackageColumn, 320);
+    mPackages.setColumnWidth(SizeColumn, 100);
+    connect(&mPackages, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem*, int column) {
+        if (column == PackageColumn) {
+            updateState();
+        }
+        });
+
+    auto* filter = new QHBoxLayout();
+    filter->addWidget(&mFilterEdit, 1);
+    filter->addWidget(&mCheckButton);
+    filter->addWidget(&mUncheckButton);
+
+    auto* box = new QGroupBox("Packages");
+    auto* layout = new QVBoxLayout(box);
+    layout->addLayout(createRow("Folder", mFolderEdit, mFolderButton));
+    layout->addLayout(filter);
+    layout->addWidget(&mPackages, 1);
+    return box;
+}
+
+void RLUPKToolWidget::listPackages() {
+    const QString folder = mFolderEdit.text();
+    settings().setValue("folder", folder);
+
+    QList<QTreeWidgetItem*> items;
+    // An empty path would be the current folder
+    const QFileInfoList files = folder.isEmpty() ? QFileInfoList() : QDir(folder).entryInfoList({ "*.upk" }, QDir::Files, QDir::Name);
+    for (const QFileInfo& file : files) {
+        // The shader cache is not a normal package
+        if (file.fileName().endsWith(DECRYPTED_SUFFIX) || file.fileName().contains("RefShaderCache")) {
+            continue;
+        }
+        auto* item = new QTreeWidgetItem({ file.fileName(), QLocale().formattedDataSize(file.size()) });
+        item->setCheckState(PackageColumn, Qt::Unchecked);
+        item->setTextAlignment(SizeColumn, Qt::AlignRight | Qt::AlignVCenter);
+        items.append(item);
+    }
+
+    {
+        const QSignalBlocker blocker(mPackages);
+        mPackages.clear();
+        mPackages.addTopLevelItems(items);
+    }
+    mSummary.clear();
+    applyFilter();
+    updateState();
+}
+
+void RLUPKToolWidget::applyFilter() {
+    for (int i = 0; i < mPackages.topLevelItemCount(); ++i) {
+        QTreeWidgetItem* item = mPackages.topLevelItem(i);
+        item->setHidden(!item->text(PackageColumn).contains(mFilterEdit.text(), Qt::CaseInsensitive));
+    }
+}
+
+void RLUPKToolWidget::setAllChecked(bool checked) {
+    {
+        // Otherwise, the state would be updated after every package
+        const QSignalBlocker blocker(mPackages);
+        for (int i = 0; i < mPackages.topLevelItemCount(); ++i) {
+            QTreeWidgetItem* item = mPackages.topLevelItem(i);
+            if (!item->isHidden()) {
+                item->setCheckState(PackageColumn, checked ? Qt::Checked : Qt::Unchecked);
+            }
+        }
+    }
+    mPackages.viewport()->update();
+    updateState();
+}
+
+QList<QTreeWidgetItem*> RLUPKToolWidget::checkedPackages() const {
+    QList<QTreeWidgetItem*> items;
+    for (int i = 0; i < mPackages.topLevelItemCount(); ++i) {
+        QTreeWidgetItem* item = mPackages.topLevelItem(i);
+        if (item->checkState(PackageColumn) == Qt::Checked) {
+            items.append(item);
+        }
+    }
+    return items;
+}
+
+// ---------- keys ----------
+
+QGroupBox* RLUPKToolWidget::createKeysBox() {
+    mKeysEdit.setPlaceholderText("One AES-256 key per line, as Base64, hex or 0x00, 0x01, ...");
+    mKeysEdit.setLineWrapMode(QPlainTextEdit::NoWrap);
+    mKeysEdit.setTabChangesFocus(true);
+    mKeysEdit.setFixedHeight(4 * mKeysEdit.fontMetrics().lineSpacing());
+    mKeysEdit.setPlainText(settings().value("keys").toString());
+    mLoadKeysButton.setText("Load keys.txt...");
+    connect(&mKeysEdit, &QPlainTextEdit::textChanged, this, [this]() {
+        settings().setValue("keys", mKeysEdit.toPlainText());
+        updateState();
+        });
+    connect(&mLoadKeysButton, &QPushButton::clicked, this, &RLUPKToolWidget::onLoadKeysClicked);
+
+    auto* box = new QGroupBox("Keys");
+    auto* layout = new QHBoxLayout(box);
+    layout->addWidget(&mKeysEdit, 1);
+    layout->addWidget(&mLoadKeysButton, 0, Qt::AlignTop);
+    return box;
+}
+
+void RLUPKToolWidget::onLoadKeysClicked() {
+    const QString path = QFileDialog::getOpenFileName(this, "Load keys", {}, "Text files (*.txt);;All files (*)");
+    if (path.isEmpty()) {
+        return;    // Canceled
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, "Load keys", file.errorString());
+        return;
+    }
+    mKeysEdit.setPlainText(QString::fromUtf8(file.readAll()).trimmed());
+}
+
+// ---------- output ----------
+
+QGroupBox* RLUPKToolWidget::createOutputBox() {
+    mOutputEdit.setPlaceholderText("Where to save the decrypted packages");
+    mOutputEdit.setText(settings().value("output").toString());
+    mOutputButton.setText("Browse...");
+    connect(&mOutputEdit, &QLineEdit::textChanged, this, [this]() {
+        settings().setValue("output", mOutputEdit.text());
+        updateState();
+        });
+    connect(&mOutputButton, &QPushButton::clicked, this, [this]() {
+        const QString folder = QFileDialog::getExistingDirectory(this, "Folder for decrypted packages", mOutputEdit.text());
+        if (!folder.isEmpty()) {
+            mOutputEdit.setText(QDir::toNativeSeparators(folder));
+        }
+        });
+
+    mDecryptButton.setText("Decrypt");
+    mDecryptButton.setDefault(true);
+    mCancelButton.setText("Cancel");
+    mProgress.setFormat("%v / %m");
+    connect(&mDecryptButton, &QPushButton::clicked, this, &RLUPKToolWidget::onDecryptClicked);
+    connect(&mCancelButton, &QPushButton::clicked, this, [this]() {
+        mWorker->requestInterruption();
+        mCancelButton.setEnabled(false);
+        });
+
+    auto* work = new QHBoxLayout();
+    work->addWidget(&mDecryptButton);
+    work->addWidget(&mCancelButton);
+    work->addWidget(&mProgress, 1);
+
+    auto* box = new QGroupBox("Output");
+    auto* layout = new QVBoxLayout(box);
+    layout->addLayout(createRow("Folder", mOutputEdit, mOutputButton));
+    layout->addLayout(work);
+    layout->addWidget(&mStatus);
+    return box;
+}
+
+void RLUPKToolWidget::onDecryptClicked() {
+    const QDir input(mFolderEdit.text());
+    const QDir output(mOutputEdit.text());
+    if (!output.mkpath(".")) {
+        mSummary = "The output folder could not be created";
+        updateState();
+        return;
+    }
+
+    mRunning = checkedPackages();
+    mDecryptedCount = 0;
+    mFinishedCount = 0;
+    mProgress.setRange(0, int(mRunning.size()));
+    mProgress.setValue(0);
+
+    QList<Job> jobs;
+    for (QTreeWidgetItem* item : mRunning) {
+        item->setText(ResultColumn, "Waiting");
+        const QString name = item->text(PackageColumn);
+        jobs.append({ input.filePath(name), output.filePath(QFileInfo(name).completeBaseName() + DECRYPTED_SUFFIX) });
+    }
+
+    // Do not touch widgets in here. Emit signals instead, Qt delivers them to the UI thread.
+    mWorker.reset(QThread::create([this, jobs, keys = parseKeys(mKeysEdit.toPlainText()).keys]() {
+        const auto isCanceled = []() { return QThread::currentThread()->isInterruptionRequested(); };
+        for (int i = 0; i < jobs.size() && !isCanceled(); ++i) {
+            emit packageStarted(i);
+            try {
+                const rlupk::DecryptResult result = rlupk::decryptFile(QFileInfo(jobs[i].input).filesystemFilePath(),
+                    QFileInfo(jobs[i].output).filesystemFilePath(), keys, isCanceled);
+                emit packageFinished(i, result == rlupk::DecryptResult::Decrypted, describe(result));
+            }
+            catch (const std::exception& e) {
+                emit packageFinished(i, false, QString::fromLocal8Bit(e.what()));
+            }
+        }
+        }));
+    connect(mWorker.get(), &QThread::finished, this, &RLUPKToolWidget::onWorkFinished);
+    mWorker->start();
+    updateState();
+}
+
+void RLUPKToolWidget::onPackageFinished(int index, bool decrypted, const QString& result) {
+    mRunning[index]->setText(ResultColumn, result);
+    mDecryptedCount += decrypted ? 1 : 0;
+    ++mFinishedCount;
+    mProgress.setValue(mFinishedCount);
+}
+
+void RLUPKToolWidget::onWorkFinished() {
+    for (int i = mFinishedCount; i < mRunning.size(); ++i) {
+        mRunning[i]->setText(ResultColumn, "Canceled");
+    }
+    mSummary = QString("Decrypted %1 of %2 packages").arg(mDecryptedCount).arg(mRunning.size());
+    mRunning.clear();
+    updateState();
+}
+
+// ---------- state ----------
+
+bool RLUPKToolWidget::isRunning() const {
+    return !mRunning.isEmpty();
+}
+
+// Enables what can be used, and says what is missing.
+void RLUPKToolWidget::updateState() {
+    const bool running = isRunning();
+    for (QWidget* widget : std::initializer_list<QWidget*>{ &mFolderEdit, &mFolderButton, &mCheckButton,
+        &mUncheckButton, &mKeysEdit, &mLoadKeysButton, &mOutputEdit, &mOutputButton }) {
+        widget->setEnabled(!running);
+    }
+    mCancelButton.setEnabled(running);
+    if (running) {
+        mDecryptButton.setEnabled(false);
+        mStatus.setText("Decrypting...");
+        return;
+    }
+
+    const int count = int(checkedPackages().size());
+    const ParsedKeys parsed = parseKeys(mKeysEdit.toPlainText());
+    QString missing;
+    if (mPackages.topLevelItemCount() == 0) {
+        missing = "Choose a folder with packages";
+    }
+    else if (count == 0) {
+        missing = "Check the packages to decrypt";
+    }
+    else if (parsed.badLine > 0) {
+        missing = QString("Line %1 of the keys is not an AES-256 key").arg(parsed.badLine);
+    }
+    else if (parsed.keys.empty()) {
+        missing = "Enter a key";
+    }
+    else if (mOutputEdit.text().isEmpty()) {
+        missing = "Choose an output folder";
+    }
+
+    mDecryptButton.setText(count > 0 ? QString("Decrypt (%1)").arg(count) : QString("Decrypt"));
+    mDecryptButton.setEnabled(missing.isEmpty());
+    mStatus.setText(missing.isEmpty() ? mSummary : missing);
+}

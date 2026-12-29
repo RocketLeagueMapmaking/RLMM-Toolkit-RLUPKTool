@@ -3,11 +3,11 @@
 #include <QObject>
 #include <QString>
 
-#include "ExamplePluginWidget.hpp"
+#include "RLUPKToolWidget.hpp"
 #include "RLMMInterface.hpp"
 
 // What RLMM Toolkit loads: it creates one of these and shows widget() in a tab called name().
-class ExamplePlugin : public QObject, public RLMMInterface {
+class RLUPKTool : public QObject, public RLMMInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "com.rlmm.RLMMInterface/1.0")
     Q_INTERFACES(RLMMInterface)
@@ -24,5 +24,5 @@ public:
 
 private:
     // The plugin owns its widget. The toolkit only borrows it for the tab.
-    ExamplePluginWidget mWidget;
+    RLUPKToolWidget mWidget;
 };

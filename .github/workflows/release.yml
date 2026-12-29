@@ -45,12 +45,12 @@ jobs:
 
       - name: Zip
         shell: pwsh
-        run: Compress-Archive dist/* ExamplePlugin-${{ steps.ver.outputs.version }}.zip
+        run: Compress-Archive dist/* RLUPKTool-${{ steps.ver.outputs.version }}.zip
 
       - uses: actions/upload-artifact@v6
         with:
           name: zip
-          path: ExamplePlugin-*.zip
+          path: RLUPKTool-*.zip
           if-no-files-found: error
 
 

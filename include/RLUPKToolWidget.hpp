@@ -1,0 +1,71 @@
+#pragma once
+
+#include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QThread>
+#include <QTreeWidget>
+#include <QWidget>
+
+#include <memory>
+
+// The content of the plugin's tab: choose packages, enter keys, and decrypt in the background.
+class RLUPKToolWidget : public QWidget {
+    Q_OBJECT
+public:
+    explicit RLUPKToolWidget(QWidget* parent = nullptr);
+    ~RLUPKToolWidget();
+
+signals:
+    // From the worker. The index is that of the package in mRunning.
+    void packageStarted(int index);
+    void packageFinished(int index, bool decrypted, const QString& result);
+
+private:
+    QGroupBox* createPackagesBox();
+    QGroupBox* createKeysBox();
+    QGroupBox* createOutputBox();
+
+    void listPackages();
+    void applyFilter();
+    void setAllChecked(bool checked);
+    QList<QTreeWidgetItem*> checkedPackages() const;
+
+    void onLoadKeysClicked();
+    void onDecryptClicked();
+    void onPackageFinished(int index, bool decrypted, const QString& result);
+    void onWorkFinished();
+
+    void updateState();
+    bool isRunning() const;
+
+    // Packages
+    QLineEdit mFolderEdit;
+    QPushButton mFolderButton;
+    QLineEdit mFilterEdit;
+    QPushButton mCheckButton;
+    QPushButton mUncheckButton;
+    QTreeWidget mPackages;
+
+    // Keys
+    QPlainTextEdit mKeysEdit;
+    QPushButton mLoadKeysButton;
+
+    // Output
+    QLineEdit mOutputEdit;
+    QPushButton mOutputButton;
+    QPushButton mDecryptButton;
+    QPushButton mCancelButton;
+    QProgressBar mProgress;
+    QLabel mStatus;
+
+    // Work in the background
+    QList<QTreeWidgetItem*> mRunning;    // Empty when nothing runs
+    QString mSummary;                    // What came out of the last run
+    int mDecryptedCount = 0;
+    int mFinishedCount = 0;
+    std::unique_ptr<QThread> mWorker;
+};
