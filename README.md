@@ -1,7 +1,7 @@
 # RLUPKTool
 
 A plugin for [RLMM Toolkit](https://github.com/RocketLeagueMapmaking/RLMM-Toolkit) that decrypts and
-decompresses Rocket League's `.upk` files. It is a C++ version of RLUPKT.
+decompresses Rocket League's `.upk` files. It is a C++ version of [Martinn's RLUPKT](https://github.com/Martinii89/RLUPKT).
 
 ## Use
 
