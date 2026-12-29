@@ -8,6 +8,7 @@
 #include <QPushButton>
 #include <QThread>
 #include <QTreeWidget>
+#include <QVBoxLayout>
 #include <QWidget>
 
 #include <memory>
@@ -29,6 +30,8 @@ private:
     QGroupBox* createKeysBox();
     QGroupBox* createOutputBox();
 
+    QVBoxLayout* createCategoryButtons();
+
     void listPackages();
     void applyFilter();
     void setAllChecked(bool checked);
@@ -48,6 +51,7 @@ private:
     QLineEdit mFilterEdit;
     QPushButton mCheckButton;
     QPushButton mUncheckButton;
+    QList<QPushButton*> mCategoryButtons;
     QTreeWidget mPackages;
 
     // Keys

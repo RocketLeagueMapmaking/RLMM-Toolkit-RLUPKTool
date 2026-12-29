@@ -6,6 +6,7 @@ decompresses Rocket League's `.upk` files. It is a C++ version of RLUPKT.
 ## Use
 
 1. Choose Rocket League's `TAGame\CookedPCConsole` folder, and check the packages that you need.
+   The buttons show only the packages of a category, such as maps or wheels. Several can be on.
 2. Enter an AES-256 key, or load RLUPKT's `keys.txt`. The plugin does not come with a key. It
    remembers yours on this PC, unencrypted.
 3. Choose an output folder, and press Decrypt.
@@ -28,6 +29,7 @@ decompresses Rocket League's `.upk` files. It is a C++ version of RLUPKT.
   ```
 
 - `src/RLUPKToolWidget.cpp` is the tab.
+- `src/PackageCategories.cpp` has the names that belong to each category.
 - `src/RLUPKTool.cpp` is what the toolkit loads.
 
 Do not change `RLMMInterface.hpp`. It has to match the one in RLMM Toolkit.
