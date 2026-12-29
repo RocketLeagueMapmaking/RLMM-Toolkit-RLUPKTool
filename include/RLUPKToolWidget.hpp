@@ -12,6 +12,7 @@
 #include <QWidget>
 
 #include <memory>
+#include <vector>
 
 // The content of the plugin's tab: choose packages, enter keys, and decrypt in the background.
 class RLUPKToolWidget : public QWidget {
@@ -21,7 +22,7 @@ public:
     ~RLUPKToolWidget();
 
 signals:
-    // From the worker. The index is that of the package in mRunning.
+    // From the workers. The index is that of the package in mRunning.
     void packageStarted(int index);
     void packageFinished(int index, bool decrypted, const QString& result);
 
@@ -40,7 +41,8 @@ private:
     void onLoadKeysClicked();
     void onDecryptClicked();
     void onPackageFinished(int index, bool decrypted, const QString& result);
-    void onWorkFinished();
+    void onWorkerFinished();
+    void stopWorkers();
 
     void updateState();
     bool isRunning() const;
@@ -71,5 +73,6 @@ private:
     QString mSummary;                    // What came out of the last run
     int mDecryptedCount = 0;
     int mFinishedCount = 0;
-    std::unique_ptr<QThread> mWorker;
+    int mActiveWorkers = 0;
+    std::vector<std::unique_ptr<QThread>> mWorkers;
 };

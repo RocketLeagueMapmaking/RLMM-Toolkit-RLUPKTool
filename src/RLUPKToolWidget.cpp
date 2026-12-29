@@ -24,7 +24,9 @@ enum Column { PackageColumn, SizeColumn, ResultColumn, ColumnCount };
 
 const int CATEGORIES_ROLE = Qt::UserRole;    // In the package column
 const int CATEGORIES_PER_ROW = 8;
+const int WORKER_COUNT = 4;
 
+const char* const QUEUED = "Queued";
 const char* const DECRYPTED_SUFFIX = "_decrypted.upk";
 
 struct Job {
@@ -82,9 +84,9 @@ RLUPKToolWidget::RLUPKToolWidget(QWidget* parent) :
 // Uninstalling a plugin deletes its widget while the toolkit keeps running, so stop everything
 // that still uses the widget here.
 RLUPKToolWidget::~RLUPKToolWidget() {
-    if (mWorker) {
-        mWorker->requestInterruption();
-        mWorker->wait();
+    stopWorkers();
+    for (const auto& worker : mWorkers) {
+        worker->wait();
     }
 }
 
@@ -295,7 +297,7 @@ QGroupBox* RLUPKToolWidget::createOutputBox() {
     mProgress.setFormat("%v / %m");
     connect(&mDecryptButton, &QPushButton::clicked, this, &RLUPKToolWidget::onDecryptClicked);
     connect(&mCancelButton, &QPushButton::clicked, this, [this]() {
-        mWorker->requestInterruption();
+        stopWorkers();
         mCancelButton.setEnabled(false);
         });
 
@@ -329,15 +331,16 @@ void RLUPKToolWidget::onDecryptClicked() {
 
     QList<Job> jobs;
     for (QTreeWidgetItem* item : mRunning) {
-        item->setText(ResultColumn, "Queued");
+        item->setText(ResultColumn, QUEUED);
         const QString name = item->text(PackageColumn);
         jobs.append({ input.filePath(name), output.filePath(QFileInfo(name).completeBaseName() + DECRYPTED_SUFFIX) });
     }
 
     // Do not touch widgets in here. Emit signals instead, Qt delivers them to the UI thread.
-    mWorker.reset(QThread::create([this, jobs, keys = parseKeys(mKeysEdit.toPlainText()).keys]() {
+    const auto work = [this, jobs, keys = parseKeys(mKeysEdit.toPlainText()).keys](int worker) {
         const auto isCanceled = []() { return QThread::currentThread()->isInterruptionRequested(); };
-        for (int i = 0; i < jobs.size() && !isCanceled(); ++i) {
+        // The workers take turns, because packages of the same kind are next to each other
+        for (int i = worker; i < jobs.size() && !isCanceled(); i += WORKER_COUNT) {
             emit packageStarted(i);
             try {
                 const rlupk::DecryptResult result = rlupk::decryptFile(QFileInfo(jobs[i].input).filesystemFilePath(),
@@ -348,9 +351,15 @@ void RLUPKToolWidget::onDecryptClicked() {
                 emit packageFinished(i, false, QString::fromLocal8Bit(e.what()));
             }
         }
-        }));
-    connect(mWorker.get(), &QThread::finished, this, &RLUPKToolWidget::onWorkFinished);
-    mWorker->start();
+        };
+
+    mWorkers.clear();
+    mActiveWorkers = WORKER_COUNT;
+    for (int worker = 0; worker < WORKER_COUNT; ++worker) {
+        mWorkers.emplace_back(QThread::create(work, worker));
+        connect(mWorkers.back().get(), &QThread::finished, this, &RLUPKToolWidget::onWorkerFinished);
+        mWorkers.back()->start();
+    }
     updateState();
 }
 
@@ -361,13 +370,25 @@ void RLUPKToolWidget::onPackageFinished(int index, bool decrypted, const QString
     mProgress.setValue(mFinishedCount);
 }
 
-void RLUPKToolWidget::onWorkFinished() {
-    for (int i = mFinishedCount; i < mRunning.size(); ++i) {
-        mRunning[i]->setText(ResultColumn, "Canceled");
+void RLUPKToolWidget::onWorkerFinished() {
+    if (--mActiveWorkers > 0) {
+        return;
+    }
+    for (QTreeWidgetItem* item : mRunning) {
+        if (item->text(ResultColumn) == QUEUED) {
+            item->setText(ResultColumn, "Canceled");
+        }
     }
     mSummary = QString("Decrypted %1 of %2 packages").arg(mDecryptedCount).arg(mRunning.size());
     mRunning.clear();
     updateState();
+}
+
+// Does not wait for them.
+void RLUPKToolWidget::stopWorkers() {
+    for (const auto& worker : mWorkers) {
+        worker->requestInterruption();
+    }
 }
 
 // ---------- state ----------
