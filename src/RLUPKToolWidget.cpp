@@ -6,6 +6,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLocale>
+#include <QLoggingCategory>
 #include <QMessageBox>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -20,6 +21,9 @@
 
 namespace {
 
+// What is logged with this is in the toolkit's log (File > View Log)
+Q_LOGGING_CATEGORY(pluginLog, "RLUPKTool")
+
 enum Column { PackageColumn, SizeColumn, ResultColumn, ColumnCount };
 
 const int CATEGORIES_ROLE = Qt::UserRole;    // In the package column
@@ -27,6 +31,7 @@ const int CATEGORIES_PER_ROW = 8;
 const int WORKER_COUNT = 4;
 
 const char* const QUEUED = "Queued";
+const char* const CANCELED = "Canceled";
 const char* const DECRYPTED_SUFFIX = "_decrypted.upk";
 
 struct Job {
@@ -67,7 +72,7 @@ QString describe(rlupk::DecryptResult result) {
     case rlupk::DecryptResult::NoMatchingKey:
         return "No matching key";
     case rlupk::DecryptResult::Canceled:
-        return "Canceled";
+        return CANCELED;
     }
     return {};
 }
@@ -329,6 +334,7 @@ void RLUPKToolWidget::onDecryptClicked() {
     const QDir output(mOutputEdit.text());
     if (!output.mkpath(".")) {
         mSummary = "The output folder could not be created";
+        qCCritical(pluginLog).noquote() << mSummary + ":" << QDir::toNativeSeparators(output.path());
         updateState();
         return;
     }
@@ -346,19 +352,29 @@ void RLUPKToolWidget::onDecryptClicked() {
         jobs.append({ input.filePath(name), output.filePath(QFileInfo(name).completeBaseName() + DECRYPTED_SUFFIX) });
     }
 
+    qCInfo(pluginLog) << "Decrypting" << jobs.size() << "packages";
+
     // Do not touch widgets in here. Emit signals instead, Qt delivers them to the UI thread.
     const auto work = [this, jobs, keys = parseKeys(mKeysEdit.toPlainText()).keys](int worker) {
         const auto isCanceled = []() { return QThread::currentThread()->isInterruptionRequested(); };
+        const auto logFailure = [&jobs](int index, const QString& reason) {
+            qCWarning(pluginLog).noquote() << QFileInfo(jobs[index].input).fileName() + ":" << reason;
+            };
         // The workers take turns, because packages of the same kind are next to each other
         for (int i = worker; i < jobs.size() && !isCanceled(); i += WORKER_COUNT) {
             emit packageStarted(i);
             try {
                 const rlupk::DecryptResult result = rlupk::decryptFile(QFileInfo(jobs[i].input).filesystemFilePath(),
                     QFileInfo(jobs[i].output).filesystemFilePath(), keys, isCanceled);
+                if (result != rlupk::DecryptResult::Decrypted && result != rlupk::DecryptResult::Canceled) {
+                    logFailure(i, describe(result));
+                }
                 emit packageFinished(i, result == rlupk::DecryptResult::Decrypted, describe(result));
             }
             catch (const std::exception& e) {
-                emit packageFinished(i, false, QString::fromLocal8Bit(e.what()));
+                const QString reason = QString::fromLocal8Bit(e.what());
+                logFailure(i, reason);
+                emit packageFinished(i, false, reason);
             }
         }
         };
@@ -384,11 +400,15 @@ void RLUPKToolWidget::onWorkerFinished() {
     if (--mActiveWorkers > 0) {
         return;
     }
+    bool canceled = false;
     for (QTreeWidgetItem* item : mRunning) {
         if (item->text(ResultColumn) == QUEUED) {
-            item->setText(ResultColumn, "Canceled");
+            item->setText(ResultColumn, CANCELED);
         }
+        canceled |= item->text(ResultColumn) == CANCELED;
     }
+    qCInfo(pluginLog).noquote() << QString("Decryption %1, %2 of %3 packages successfully decrypted")
+        .arg(canceled ? "canceled" : "complete").arg(mDecryptedCount).arg(mRunning.size());
     mSummary = QString("Decrypted %1 of %2 packages").arg(mDecryptedCount).arg(mRunning.size());
     mRunning.clear();
     updateState();

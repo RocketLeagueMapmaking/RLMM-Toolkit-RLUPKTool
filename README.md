@@ -11,7 +11,8 @@ decompresses Rocket League's `.upk` files. It is a C++ version of RLUPKT.
    remembers yours on this PC, unencrypted.
 3. Choose an output folder, and press Decrypt.
 
-`Example.upk` becomes `Example_decrypted.upk`, which replaces an older one.
+`Example.upk` becomes `Example_decrypted.upk`, which replaces an older one. The toolkit's log
+(**File > View Log**) has the packages that failed, and why.
 
 ## Code
 
