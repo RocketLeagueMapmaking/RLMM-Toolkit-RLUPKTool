@@ -47,6 +47,10 @@ RUN curl -fSL -o C:\cmake.zip https://github.com/Kitware/CMake/releases/download
 ENV CMAKE_PREFIX_PATH=${QT_ROOT_DIR}
 ENV PLUGIN_VERSION=0.0.0-dev
 
+# MSVC's linker appends this to its options. Without it, the linker runs rc.exe to embed a manifest,
+# which fails in the container with LNK1327. Plugins do not need a manifest.
+ENV _LINK_=/MANIFEST:NO
+
 # Builds in a copy inside the container, because writing MSVC's .pdb files can fail on mounted
 # folders. Robocopy's codes below 8 are successes.
 WORKDIR C:\plugin

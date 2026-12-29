@@ -43,7 +43,7 @@ With Docker in Windows containers mode, in PowerShell:
 docker build -t rlmm-plugin-build -m 4g docker
 
 # Every build
-docker run --rm -m 4g -e "_LINK_=/MANIFEST:NO" -v "${PWD}:C:\src" rlmm-plugin-build
+docker run --rm -m 4g -v "${PWD}:C:\src" rlmm-plugin-build
 ```
 
 Copy the DLL from `dist` to a `plugins` folder next to `RLMMToolkit.exe`, and start the toolkit.
