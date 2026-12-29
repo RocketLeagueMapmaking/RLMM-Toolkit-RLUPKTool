@@ -9,7 +9,8 @@ decompresses Rocket League's `.upk` files. It is a C++ version of RLUPKT.
    The buttons show only the packages of a category, such as maps or wheels. Several can be on.
 2. Enter an AES-256 key, or load RLUPKT's `keys.txt`. The plugin does not come with a key. It
    remembers yours on this PC, unencrypted.
-3. Choose an output folder, and press Decrypt.
+3. Choose an output folder, and press Decrypt. The packages get about three times as large, so look
+   at the estimated output size first.
 
 `Example.upk` becomes `Example_decrypted.upk`, which replaces an older one. The toolkit's log
 (**File > View Log**) has the packages that failed, and why.
@@ -30,7 +31,7 @@ decompresses Rocket League's `.upk` files. It is a C++ version of RLUPKT.
   ```
 
 - `src/RLUPKToolWidget.cpp` is the tab.
-- `src/PackageCategories.cpp` has the names that belong to each category.
+- `src/PackageCategories.cpp` has the names that belong to each category, and its icon.
 - `src/RLUPKTool.cpp` is what the toolkit loads.
 
 Do not change `RLMMInterface.hpp`. It has to match the one in RLMM Toolkit.

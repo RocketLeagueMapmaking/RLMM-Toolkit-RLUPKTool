@@ -67,6 +67,7 @@ private:
     QPushButton mCancelButton;
     QProgressBar mProgress;
     QLabel mStatus;
+    QLabel mEstimate;
 
     // Work in the background
     QList<QTreeWidgetItem*> mRunning;    // Empty when nothing runs

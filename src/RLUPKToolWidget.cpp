@@ -15,6 +15,7 @@
 #include <initializer_list>
 #include <utility>
 
+#include "icons.hpp"
 #include "KeyParser.hpp"
 #include "PackageCategories.hpp"
 #include "UpkPackage.hpp"
@@ -27,6 +28,7 @@ Q_LOGGING_CATEGORY(pluginLog, "RLUPKTool")
 enum Column { PackageColumn, SizeColumn, ResultColumn, ColumnCount };
 
 const int CATEGORIES_ROLE = Qt::UserRole;    // In the package column
+const int BYTES_ROLE = Qt::UserRole;         // In the size column
 const int CATEGORIES_PER_ROW = 8;
 const int WORKER_COUNT = 4;
 
@@ -54,10 +56,20 @@ QString defaultPackagesFolder() {
     return QDir(packages).exists() ? packages : game;
 }
 
-// A setting that can be typed or browsed for
-QHBoxLayout* createRow(const QString& label, QLineEdit& edit, QPushButton& button) {
+// Decrypting also decompresses, by how much is only known afterwards. This is based on 18,000 packages
+// of December 2026, which grew from 8.5 to 28.4 GB. It is a bit too high for each category, and by
+// about a quarter for all together. A single package can still get much larger.
+qint64 estimateOutputSize(qint64 inputSize, qint64 packageCount) {
+    return 3 * inputSize + 640 * 1024 * packageCount;
+}
+
+// A folder that can be typed or browsed for
+QHBoxLayout* createFolderRow(QLineEdit& edit, QPushButton& button) {
+    auto* icon = new IconLabel("file/folder");
+    icon->setToolTip("Folder");
+
     auto* row = new QHBoxLayout();
-    row->addWidget(new QLabel(label));
+    row->addWidget(icon);
     row->addWidget(&edit, 1);
     row->addWidget(&button);
     return row;
@@ -152,7 +164,7 @@ QGroupBox* RLUPKToolWidget::createPackagesBox() {
 
     auto* box = new QGroupBox("Packages");
     auto* layout = new QVBoxLayout(box);
-    layout->addLayout(createRow("Folder", mFolderEdit, mFolderButton));
+    layout->addLayout(createFolderRow(mFolderEdit, mFolderButton));
     layout->addLayout(filter);
     layout->addLayout(createCategoryButtons());
     layout->addWidget(&mPackages, 1);
@@ -164,14 +176,14 @@ QVBoxLayout* RLUPKToolWidget::createCategoryButtons() {
     auto* rows = new QVBoxLayout();
     rows->setSpacing(0);
     QHBoxLayout* row = nullptr;
-    for (const QString& name : packageCategories()) {
+    for (const PackageCategory& category : packageCategories()) {
         if (mCategoryButtons.size() % CATEGORIES_PER_ROW == 0) {
             row = new QHBoxLayout();
             row->setSpacing(0);
             row->setAlignment(Qt::AlignLeft);
             rows->addLayout(row);
         }
-        auto* button = new QPushButton(name);
+        auto* button = new QPushButton(toolkitIcon(category.icon), category.name);
         button->setCheckable(true);
         connect(button, &QPushButton::toggled, this, [this, button](bool on) {
             button->setDefault(on);    // The toolkit makes these green
@@ -198,6 +210,7 @@ void RLUPKToolWidget::listPackages() {
         auto* item = new QTreeWidgetItem({ file.fileName(), QLocale().formattedDataSize(file.size()) });
         item->setCheckState(PackageColumn, Qt::Unchecked);
         item->setData(PackageColumn, CATEGORIES_ROLE, categoriesOf(file.completeBaseName()));
+        item->setData(SizeColumn, BYTES_ROLE, file.size());
         item->setTextAlignment(SizeColumn, Qt::AlignRight | Qt::AlignVCenter);
         items.append(item);
     }
@@ -321,11 +334,16 @@ QGroupBox* RLUPKToolWidget::createOutputBox() {
     work->addWidget(&mCancelButton);
     work->addWidget(&mProgress, 1);
 
+    mEstimate.setToolTip("Usually too high, to be on the safe side");
+    auto* state = new QHBoxLayout();
+    state->addWidget(&mStatus, 1);
+    state->addWidget(&mEstimate);
+
     auto* box = new QGroupBox("Output");
     auto* layout = new QVBoxLayout(box);
-    layout->addLayout(createRow("Folder", mOutputEdit, mOutputButton));
+    layout->addLayout(createFolderRow(mOutputEdit, mOutputButton));
     layout->addLayout(work);
-    layout->addWidget(&mStatus);
+    layout->addLayout(state);
     return box;
 }
 
@@ -441,7 +459,14 @@ void RLUPKToolWidget::updateState() {
         return;
     }
 
-    const int count = int(checkedPackages().size());
+    const QList<QTreeWidgetItem*> packages = checkedPackages();
+    const int count = int(packages.size());
+    qint64 inputSize = 0;
+    for (const QTreeWidgetItem* item : packages) {
+        inputSize += item->data(SizeColumn, BYTES_ROLE).toLongLong();
+    }
+    mEstimate.setText(count > 0 ? "Estimated output size: " + QLocale().formattedDataSize(estimateOutputSize(inputSize, count), 1) : QString());
+
     const ParsedKeys parsed = parseKeys(mKeysEdit.toPlainText());
     QString missing;
     if (mPackages.topLevelItemCount() == 0) {

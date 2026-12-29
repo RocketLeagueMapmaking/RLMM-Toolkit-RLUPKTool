@@ -11,11 +11,13 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 
 add_library(RLUPKTool MODULE
+    include/icons.hpp
     include/KeyParser.hpp
     include/PackageCategories.hpp
     include/RLMMInterface.hpp
     include/RLUPKTool.hpp
     include/RLUPKToolWidget.hpp
+    src/icons.cpp
     src/KeyParser.cpp
     src/PackageCategories.cpp
     src/RLUPKTool.cpp
