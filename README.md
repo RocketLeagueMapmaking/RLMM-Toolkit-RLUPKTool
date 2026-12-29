@@ -32,6 +32,8 @@ decompresses Rocket League's `.upk` files. It is a C++ version of RLUPKT.
 
 - `src/RLUPKToolWidget.cpp` is the tab.
 - `src/PackageCategories.cpp` has the names that belong to each category, and its icon.
+- `include/PluginManifest.hpp` has the plugin's name, author and so on. The build takes the version from the
+  release's tag.
 - `src/RLUPKTool.cpp` is what the toolkit loads.
 
 Do not change `RLMMInterface.hpp`. It has to match the one in RLMM Toolkit.

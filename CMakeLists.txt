@@ -4,6 +4,9 @@ project(RLUPKTool LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# For PluginManifest.hpp. The release workflow sets it to the tag.
+set(PLUGIN_VERSION "0.0.0-dev" CACHE STRING "Version of the plugin")
+
 add_subdirectory(core)
 
 set(CMAKE_AUTOMOC ON)
@@ -14,6 +17,7 @@ add_library(RLUPKTool MODULE
     include/icons.hpp
     include/KeyParser.hpp
     include/PackageCategories.hpp
+    include/PluginManifest.hpp
     include/RLMMInterface.hpp
     include/RLUPKTool.hpp
     include/RLUPKToolWidget.hpp
@@ -24,6 +28,7 @@ add_library(RLUPKTool MODULE
     src/RLUPKToolWidget.cpp
 )
 target_include_directories(RLUPKTool PRIVATE include)
+target_compile_definitions(RLUPKTool PRIVATE PLUGIN_VERSION="${PLUGIN_VERSION}")
 target_link_libraries(RLUPKTool PRIVATE RLUPKCore Qt6::Core Qt6::Gui Qt6::Widgets)
 
 install(TARGETS RLUPKTool DESTINATION .)

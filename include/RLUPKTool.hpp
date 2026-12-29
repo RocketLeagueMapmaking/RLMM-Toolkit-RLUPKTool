@@ -1,28 +1,28 @@
 #pragma once
 
 #include <QObject>
-#include <QString>
+#include <QVariantMap>
 
-#include "RLUPKToolWidget.hpp"
+#include <memory>
+
 #include "RLMMInterface.hpp"
 
-// What RLMM Toolkit loads: it creates one of these and shows widget() in a tab called name().
+class RLUPKToolWidget;
+
+// What RLMM Toolkit loads. RLMMInterface.hpp explains when it calls what.
 class RLUPKTool : public QObject, public RLMMInterface {
     Q_OBJECT
-    Q_PLUGIN_METADATA(IID "com.rlmm.RLMMInterface/1.0")
+    Q_PLUGIN_METADATA(IID RLMMInterface_iid)
     Q_INTERFACES(RLMMInterface)
 
 public:
-    QWidget& widget() override;
-    QString name() const override;
-    int version() const override;
+    RLUPKTool();
+    ~RLUPKTool();
 
-    void initialize() override;
-    void start() override;
+    QVariantMap manifest() const override;
+    QWidget* start() override;
     void stop() override;
-    void shutdown() override;
 
 private:
-    // The plugin owns its widget. The toolkit only borrows it for the tab.
-    RLUPKToolWidget mWidget;
+    std::unique_ptr<RLUPKToolWidget> mWidget;    // Only exists between start() and stop()
 };

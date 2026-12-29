@@ -18,12 +18,13 @@
 #include "icons.hpp"
 #include "KeyParser.hpp"
 #include "PackageCategories.hpp"
+#include "PluginManifest.hpp"
 #include "UpkPackage.hpp"
 
 namespace {
 
 // What is logged with this is in the toolkit's log (File > View Log)
-Q_LOGGING_CATEGORY(pluginLog, "RLUPKTool")
+Q_LOGGING_CATEGORY(pluginLog, PluginManifest::ID)
 
 enum Column { PackageColumn, SizeColumn, ResultColumn, ColumnCount };
 
@@ -43,7 +44,7 @@ struct Job {
 
 // Not next to the DLL, because the toolkit deletes that folder when it updates the plugin.
 QSettings settings() {
-    return QSettings("RLMM", "RLUPKTool");
+    return QSettings("RLMM", PluginManifest::ID);
 }
 
 // Where the game has its packages, or an empty string if the toolkit does not know the game's folder

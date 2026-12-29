@@ -1,26 +1,30 @@
 #include "RLUPKTool.hpp"
 
-QWidget& RLUPKTool::widget() {
-    return mWidget;
+#include "RLUPKToolWidget.hpp"
+#include "PluginManifest.hpp"
+
+RLUPKTool::RLUPKTool() = default;
+RLUPKTool::~RLUPKTool() = default;
+
+// Edit PluginManifest.hpp instead of this
+QVariantMap RLUPKTool::manifest() const {
+    return {
+        { "id", PluginManifest::ID },
+        { "title", PluginManifest::TITLE },
+        { "author", PluginManifest::AUTHOR },
+        { "version", PluginManifest::VERSION },
+        { "description", PluginManifest::DESCRIPTION },
+        { "website", PluginManifest::WEBSITE },
+        { "toolkitVersionMin", PluginManifest::TOOLKIT_VERSION_MIN },
+        { "icon", PluginManifest::ICON },
+    };
 }
 
-// The title of the plugin's tab
-QString RLUPKTool::name() const {
-    return "RLUPKTool";
+QWidget* RLUPKTool::start() {
+    mWidget = std::make_unique<RLUPKToolWidget>();
+    return mWidget.get();
 }
 
-// Not used yet. The toolkit finds updates by the tag of the latest GitHub release.
-int RLUPKTool::version() const {
-    return 1;
+void RLUPKTool::stop() {
+    mWidget.reset();
 }
-
-// The toolkit does not call these four yet. Until it does, set things up in the constructor of
-// the plugin or its widget, and clean up in the destructor.
-
-void RLUPKTool::initialize() {}
-
-void RLUPKTool::start() {}
-
-void RLUPKTool::stop() {}
-
-void RLUPKTool::shutdown() {}
