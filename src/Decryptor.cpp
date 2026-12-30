@@ -79,6 +79,7 @@ bool Decryptor::start(const QStringList& packages, const QString& outputFolder, 
         connect(mWorkers.back().get(), &QThread::finished, this, &Decryptor::onWorkerFinished);
         mWorkers.back()->start();
     }
+    emit started(int(mPackages.size()));
     return true;
 }
 
@@ -116,15 +117,15 @@ void Decryptor::decrypt(int firstIndex) {
             text = QString::fromLocal8Bit(e.what());
         }
 
-        const bool isDecrypted = result == rlupk::DecryptResult::Decrypted;
-        const bool isCompleted = result != rlupk::DecryptResult::Canceled;
-        if (isCompleted && !isDecrypted) {
+        const Outcome outcome = result == rlupk::DecryptResult::Decrypted ? Outcome::Decrypted
+            : result == rlupk::DecryptResult::Canceled ? Outcome::Canceled : Outcome::Failed;
+        if (outcome == Outcome::Failed) {
             qCWarning(pluginLog).noquote() << QFileInfo(packages[i]).fileName() + ":" << text;
         }
-        QMetaObject::invokeMethod(this, [this, i, isDecrypted, isCompleted, text]() {
-            mDecryptedCount += isDecrypted ? 1 : 0;
-            mCompletedCount += isCompleted ? 1 : 0;
-            emit packageFinished(i, text, isDecrypted);
+        QMetaObject::invokeMethod(this, [this, i, outcome, text]() {
+            mDecryptedCount += outcome == Outcome::Decrypted ? 1 : 0;
+            mCompletedCount += outcome != Outcome::Canceled ? 1 : 0;
+            emit packageFinished(i, text, outcome);
             }, Qt::QueuedConnection);
     }
 }

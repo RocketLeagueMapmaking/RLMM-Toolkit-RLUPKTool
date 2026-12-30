@@ -17,6 +17,8 @@
 class Decryptor : public QObject {
     Q_OBJECT
 public:
+    enum class Outcome { Decrypted, Failed, Canceled };    // Failed includes packages that are not encrypted
+
     // What decrypted packages end in
     static constexpr char OUTPUT_SUFFIX[] = "_decrypted.upk";
 
@@ -30,15 +32,16 @@ public:
     static qint64 estimateOutputSize(qint64 inputSize, qint64 packageCount);
 
     // Returns false if it is already running, or if the output folder cannot be created. errorString()
-    // has the reason. Otherwise, finished() follows.
+    // has the reason. Otherwise, it emits started(), and finished() follows.
     bool start(const QStringList& packages, const QString& outputFolder, const std::vector<rlupk::AesKey>& keys);
     void cancel();    // Does not wait, finished() still follows
     bool isRunning() const;
     QString errorString() const;
 
 signals:
+    void started(int count);
     void packageStarted(int index);
-    void packageFinished(int index, const QString& result, bool isDecrypted);
+    void packageFinished(int index, const QString& result, Decryptor::Outcome outcome);
     void finished(int decryptedCount, bool isCanceled);
 
 private:

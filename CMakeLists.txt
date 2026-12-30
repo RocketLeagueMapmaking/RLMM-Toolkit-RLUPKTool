@@ -19,6 +19,7 @@ add_library(RLUPKTool MODULE
     include/KeyParser.hpp
     include/PackageCategories.hpp
     include/PluginManifest.hpp
+    include/PluginSettings.hpp
     include/RLMMInterface.hpp
     include/RLUPKTool.hpp
     include/RLUPKToolWidget.hpp

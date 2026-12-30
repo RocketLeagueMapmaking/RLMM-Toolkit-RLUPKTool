@@ -36,9 +36,32 @@ decompresses Rocket League's `.upk` files. It is a C++ version of [Martinn's RLU
 - `src/PackageCategories.cpp` has the names that belong to each category, and its icon.
 - `include/PluginManifest.hpp` has the plugin's name, author and so on. The build takes the version from the
   release's tag.
-- `src/RLUPKTool.cpp` is what the toolkit loads.
+- `src/RLUPKTool.cpp` is what the toolkit loads, and what other plugins can call.
 
 Do not change `RLMMInterface.hpp`. It has to match the one in RLMM Toolkit.
+
+## Use from other plugins
+
+A plugin that has this one's `QObject` can decrypt packages with the keys that the user entered here. It
+never gets the keys. There is nothing to include or link, Qt finds the methods and signals by name:
+
+```cpp
+connect(rlupkTool, SIGNAL(decryptionProgress(int, int)), this, SLOT(onProgress(int, int)));
+connect(rlupkTool, SIGNAL(decryptionFinished(int, QStringList, bool)), this, SLOT(onFinished(int, QStringList, bool)));
+
+QString error;
+const bool isSupported = QMetaObject::invokeMethod(rlupkTool, "decrypt", Q_RETURN_ARG(QString, error),
+    Q_ARG(QStringList, packages), Q_ARG(QString, outputFolder));
+```
+
+- `isSupported` is false for versions of RLUPKTool without `decrypt`.
+- `error` is empty if decryption started. Otherwise, it can be shown to the user, for example that no key
+  was entered.
+- `decryptionFinished` always follows a start, even if the plugin is uninstalled in the meantime. It has the
+  number of decrypted packages, the failures with their reasons, and whether decryption was canceled.
+- `cancelDecryption` cancels it.
+
+Only one run is possible at a time, including that of the tab. The tab shows the progress of both.
 
 ## Build
 

@@ -10,13 +10,14 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
-#include "Decryptor.hpp"
+class Decryptor;
 
-// The content of the plugin's tab: choose packages, enter keys, and decrypt. Decryptor does the work.
+// The content of the plugin's tab: choose packages, enter keys, and decrypt. Decryptor does the work. Other
+// plugins can use the same one, so what it reports is not always about the packages in the tab.
 class RLUPKToolWidget : public QWidget {
     Q_OBJECT
 public:
-    explicit RLUPKToolWidget(QWidget* parent = nullptr);
+    explicit RLUPKToolWidget(Decryptor& decryptor, QWidget* parent = nullptr);
 
 private:
     QGroupBox* createPackagesBox();
@@ -32,6 +33,7 @@ private:
 
     void onLoadKeysClicked();
     void onDecryptClicked();
+    void onDecryptionStarted(int count);
     void onPackageFinished(int index, const QString& result);
     void onDecryptionFinished(int decryptedCount);
 
@@ -59,7 +61,7 @@ private:
     QLabel mStatus;
     QLabel mEstimate;
 
-    QList<QTreeWidgetItem*> mRunning;    // The packages given to mDecryptor, in the same order
+    Decryptor& mDecryptor;
+    QList<QTreeWidgetItem*> mRunning;    // The packages given to mDecryptor, in the same order. Empty for other plugins
     QString mSummary;                    // What came out of the last run
-    Decryptor mDecryptor;
 };

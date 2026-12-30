@@ -13,10 +13,11 @@
 #include <initializer_list>
 #include <utility>
 
+#include "Decryptor.hpp"
 #include "icons.hpp"
 #include "KeyParser.hpp"
 #include "PackageCategories.hpp"
-#include "PluginManifest.hpp"
+#include "PluginSettings.hpp"
 
 namespace {
 
@@ -28,11 +29,6 @@ const int CATEGORIES_PER_ROW = 8;
 
 const char* const QUEUED = "Queued";
 const char* const CANCELED = "Canceled";
-
-// Not next to the DLL, because the toolkit deletes that folder when it updates the plugin.
-QSettings settings() {
-    return QSettings("RLMM", PluginManifest::ID);
-}
 
 // Where the game has its packages, or an empty string if the toolkit does not know the game's folder
 QString defaultPackagesFolder() {
@@ -58,16 +54,20 @@ QHBoxLayout* createFolderRow(QLineEdit& edit, QPushButton& button) {
 
 }
 
-RLUPKToolWidget::RLUPKToolWidget(QWidget* parent) :
-    QWidget(parent)
+RLUPKToolWidget::RLUPKToolWidget(Decryptor& decryptor, QWidget* parent) :
+    QWidget(parent),
+    mDecryptor(decryptor)
 {
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(createPackagesBox(), 1);
     layout->addWidget(createKeysBox());
     layout->addWidget(createOutputBox());
 
+    connect(&mDecryptor, &Decryptor::started, this, &RLUPKToolWidget::onDecryptionStarted);
     connect(&mDecryptor, &Decryptor::packageStarted, this, [this](int index) {
-        mRunning[index]->setText(ResultColumn, "Decrypting...");
+        if (!mRunning.isEmpty()) {
+            mRunning[index]->setText(ResultColumn, "Decrypting...");
+        }
         });
     connect(&mDecryptor, &Decryptor::packageFinished, this, &RLUPKToolWidget::onPackageFinished);
     connect(&mDecryptor, &Decryptor::finished, this, &RLUPKToolWidget::onDecryptionFinished);
@@ -308,29 +308,31 @@ QGroupBox* RLUPKToolWidget::createOutputBox() {
 
 void RLUPKToolWidget::onDecryptClicked() {
     const QDir folder(mFolderEdit.text());
-    const QList<QTreeWidgetItem*> items = checkedPackages();
+    mRunning = checkedPackages();
     QStringList packages;
-    for (const QTreeWidgetItem* item : items) {
+    for (const QTreeWidgetItem* item : mRunning) {
         packages.append(folder.filePath(item->text(PackageColumn)));
     }
     if (!mDecryptor.start(packages, mOutputEdit.text(), parseKeys(mKeysEdit.toPlainText()).keys)) {
         mSummary = mDecryptor.errorString();
+        mRunning.clear();
         updateState();
-        return;
     }
+}
 
-    // Its signals only arrive after this
-    mRunning = items;
+void RLUPKToolWidget::onDecryptionStarted(int count) {
     for (QTreeWidgetItem* item : mRunning) {
         item->setText(ResultColumn, QUEUED);
     }
-    mProgress.setRange(0, int(mRunning.size()));
+    mProgress.setRange(0, count);
     mProgress.setValue(0);
     updateState();
 }
 
 void RLUPKToolWidget::onPackageFinished(int index, const QString& result) {
-    mRunning[index]->setText(ResultColumn, result);
+    if (!mRunning.isEmpty()) {
+        mRunning[index]->setText(ResultColumn, result);
+    }
     mProgress.setValue(mProgress.value() + 1);
 }
 
@@ -340,7 +342,10 @@ void RLUPKToolWidget::onDecryptionFinished(int decryptedCount) {
             item->setText(ResultColumn, CANCELED);
         }
     }
-    mSummary = QString("Decrypted %1 of %2 packages").arg(decryptedCount).arg(mRunning.size());
+    mSummary = QString("Decrypted %1 of %2 packages").arg(decryptedCount).arg(mProgress.maximum());
+    if (mRunning.isEmpty()) {
+        mSummary += " for another plugin";
+    }
     mRunning.clear();
     updateState();
 }
@@ -357,7 +362,7 @@ void RLUPKToolWidget::updateState() {
     mCancelButton.setEnabled(running);
     if (running) {
         mDecryptButton.setEnabled(false);
-        mStatus.setText("Decrypting...");
+        mStatus.setText(mRunning.isEmpty() ? "Decrypting for another plugin..." : "Decrypting...");
         return;
     }
 
