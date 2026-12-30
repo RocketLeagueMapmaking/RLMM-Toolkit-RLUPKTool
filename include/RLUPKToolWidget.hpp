@@ -6,25 +6,17 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QThread>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidget>
 
-#include <memory>
-#include <vector>
+#include "Decryptor.hpp"
 
-// The content of the plugin's tab: choose packages, enter keys, and decrypt in the background.
+// The content of the plugin's tab: choose packages, enter keys, and decrypt. Decryptor does the work.
 class RLUPKToolWidget : public QWidget {
     Q_OBJECT
 public:
     explicit RLUPKToolWidget(QWidget* parent = nullptr);
-    ~RLUPKToolWidget();
-
-signals:
-    // From the workers. The index is that of the package in mRunning.
-    void packageStarted(int index);
-    void packageFinished(int index, bool decrypted, const QString& result);
 
 private:
     QGroupBox* createPackagesBox();
@@ -40,12 +32,10 @@ private:
 
     void onLoadKeysClicked();
     void onDecryptClicked();
-    void onPackageFinished(int index, bool decrypted, const QString& result);
-    void onWorkerFinished();
-    void stopWorkers();
+    void onPackageFinished(int index, const QString& result);
+    void onDecryptionFinished(int decryptedCount);
 
     void updateState();
-    bool isRunning() const;
 
     // Packages
     QLineEdit mFolderEdit;
@@ -69,11 +59,7 @@ private:
     QLabel mStatus;
     QLabel mEstimate;
 
-    // Work in the background
-    QList<QTreeWidgetItem*> mRunning;    // Empty when nothing runs
+    QList<QTreeWidgetItem*> mRunning;    // The packages given to mDecryptor, in the same order
     QString mSummary;                    // What came out of the last run
-    int mDecryptedCount = 0;
-    int mFinishedCount = 0;
-    int mActiveWorkers = 0;
-    std::vector<std::unique_ptr<QThread>> mWorkers;
+    Decryptor mDecryptor;
 };

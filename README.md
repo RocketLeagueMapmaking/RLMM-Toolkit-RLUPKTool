@@ -30,6 +30,8 @@ decompresses Rocket League's `.upk` files. It is a C++ version of [Martinn's RLU
   rlupk::decryptFile("Example.upk", "Example_decrypted.upk", { key });
   ```
 
+- `src/Decryptor.cpp` decrypts several packages in the background, with signals for the progress. It uses
+  Qt, but no widgets.
 - `src/RLUPKToolWidget.cpp` is the tab.
 - `src/PackageCategories.cpp` has the names that belong to each category, and its icon.
 - `include/PluginManifest.hpp` has the plugin's name, author and so on. The build takes the version from the

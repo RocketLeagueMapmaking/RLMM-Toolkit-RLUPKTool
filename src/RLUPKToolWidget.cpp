@@ -6,12 +6,10 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLocale>
-#include <QLoggingCategory>
 #include <QMessageBox>
 #include <QSettings>
 #include <QSignalBlocker>
 
-#include <exception>
 #include <initializer_list>
 #include <utility>
 
@@ -19,28 +17,17 @@
 #include "KeyParser.hpp"
 #include "PackageCategories.hpp"
 #include "PluginManifest.hpp"
-#include "UpkPackage.hpp"
 
 namespace {
-
-// What is logged with this is in the toolkit's log (File > View Log)
-Q_LOGGING_CATEGORY(pluginLog, PluginManifest::ID)
 
 enum Column { PackageColumn, SizeColumn, ResultColumn, ColumnCount };
 
 const int CATEGORIES_ROLE = Qt::UserRole;    // In the package column
 const int BYTES_ROLE = Qt::UserRole;         // In the size column
 const int CATEGORIES_PER_ROW = 8;
-const int WORKER_COUNT = 4;
 
 const char* const QUEUED = "Queued";
 const char* const CANCELED = "Canceled";
-const char* const DECRYPTED_SUFFIX = "_decrypted.upk";
-
-struct Job {
-    QString input;
-    QString output;
-};
 
 // Not next to the DLL, because the toolkit deletes that folder when it updates the plugin.
 QSettings settings() {
@@ -57,13 +44,6 @@ QString defaultPackagesFolder() {
     return QDir(packages).exists() ? packages : game;
 }
 
-// Decrypting also decompresses, by how much is only known afterwards. This is based on 18,000 packages
-// of December 2026, which grew from 8.5 to 28.4 GB. It is a bit too high for each category, and by
-// about a quarter for all together. A single package can still get much larger.
-qint64 estimateOutputSize(qint64 inputSize, qint64 packageCount) {
-    return 3 * inputSize + 640 * 1024 * packageCount;
-}
-
 // A folder that can be typed or browsed for
 QHBoxLayout* createFolderRow(QLineEdit& edit, QPushButton& button) {
     auto* icon = new IconLabel("file/folder");
@@ -76,20 +56,6 @@ QHBoxLayout* createFolderRow(QLineEdit& edit, QPushButton& button) {
     return row;
 }
 
-QString describe(rlupk::DecryptResult result) {
-    switch (result) {
-    case rlupk::DecryptResult::Decrypted:
-        return "Decrypted";
-    case rlupk::DecryptResult::NotEncrypted:
-        return "Not encrypted, skipped";
-    case rlupk::DecryptResult::NoMatchingKey:
-        return "No matching key";
-    case rlupk::DecryptResult::Canceled:
-        return CANCELED;
-    }
-    return {};
-}
-
 }
 
 RLUPKToolWidget::RLUPKToolWidget(QWidget* parent) :
@@ -100,21 +66,13 @@ RLUPKToolWidget::RLUPKToolWidget(QWidget* parent) :
     layout->addWidget(createKeysBox());
     layout->addWidget(createOutputBox());
 
-    connect(this, &RLUPKToolWidget::packageStarted, this, [this](int index) {
+    connect(&mDecryptor, &Decryptor::packageStarted, this, [this](int index) {
         mRunning[index]->setText(ResultColumn, "Decrypting...");
         });
-    connect(this, &RLUPKToolWidget::packageFinished, this, &RLUPKToolWidget::onPackageFinished);
+    connect(&mDecryptor, &Decryptor::packageFinished, this, &RLUPKToolWidget::onPackageFinished);
+    connect(&mDecryptor, &Decryptor::finished, this, &RLUPKToolWidget::onDecryptionFinished);
 
     listPackages();
-}
-
-// Uninstalling a plugin deletes its widget while the toolkit keeps running, so stop everything
-// that still uses the widget here.
-RLUPKToolWidget::~RLUPKToolWidget() {
-    stopWorkers();
-    for (const auto& worker : mWorkers) {
-        worker->wait();
-    }
 }
 
 // ---------- packages ----------
@@ -205,7 +163,7 @@ void RLUPKToolWidget::listPackages() {
     const QFileInfoList files = folder.isEmpty() ? QFileInfoList() : QDir(folder).entryInfoList({ "*.upk" }, QDir::Files, QDir::Name);
     for (const QFileInfo& file : files) {
         // The shader cache is not a normal package
-        if (file.fileName().endsWith(DECRYPTED_SUFFIX) || file.fileName().contains("RefShaderCache")) {
+        if (file.fileName().endsWith(Decryptor::OUTPUT_SUFFIX) || file.fileName().contains("RefShaderCache")) {
             continue;
         }
         auto* item = new QTreeWidgetItem({ file.fileName(), QLocale().formattedDataSize(file.size()) });
@@ -326,7 +284,7 @@ QGroupBox* RLUPKToolWidget::createOutputBox() {
     mProgress.setFormat("%v / %m");
     connect(&mDecryptButton, &QPushButton::clicked, this, &RLUPKToolWidget::onDecryptClicked);
     connect(&mCancelButton, &QPushButton::clicked, this, [this]() {
-        stopWorkers();
+        mDecryptor.cancel();
         mCancelButton.setEnabled(false);
         });
 
@@ -349,106 +307,49 @@ QGroupBox* RLUPKToolWidget::createOutputBox() {
 }
 
 void RLUPKToolWidget::onDecryptClicked() {
-    const QDir input(mFolderEdit.text());
-    const QDir output(mOutputEdit.text());
-    if (!output.mkpath(".")) {
-        mSummary = "The output folder could not be created";
-        qCCritical(pluginLog).noquote() << mSummary + ":" << QDir::toNativeSeparators(output.path());
+    const QDir folder(mFolderEdit.text());
+    const QList<QTreeWidgetItem*> items = checkedPackages();
+    QStringList packages;
+    for (const QTreeWidgetItem* item : items) {
+        packages.append(folder.filePath(item->text(PackageColumn)));
+    }
+    if (!mDecryptor.start(packages, mOutputEdit.text(), parseKeys(mKeysEdit.toPlainText()).keys)) {
+        mSummary = mDecryptor.errorString();
         updateState();
         return;
     }
 
-    mRunning = checkedPackages();
-    mDecryptedCount = 0;
-    mFinishedCount = 0;
-    mProgress.setRange(0, int(mRunning.size()));
-    mProgress.setValue(0);
-
-    QList<Job> jobs;
+    // Its signals only arrive after this
+    mRunning = items;
     for (QTreeWidgetItem* item : mRunning) {
         item->setText(ResultColumn, QUEUED);
-        const QString name = item->text(PackageColumn);
-        jobs.append({ input.filePath(name), output.filePath(QFileInfo(name).completeBaseName() + DECRYPTED_SUFFIX) });
     }
-
-    qCInfo(pluginLog) << "Decrypting" << jobs.size() << "packages";
-
-    // Do not touch widgets in here. Emit signals instead, Qt delivers them to the UI thread.
-    const auto work = [this, jobs, keys = parseKeys(mKeysEdit.toPlainText()).keys](int worker) {
-        const auto isCanceled = []() { return QThread::currentThread()->isInterruptionRequested(); };
-        const auto logFailure = [&jobs](int index, const QString& reason) {
-            qCWarning(pluginLog).noquote() << QFileInfo(jobs[index].input).fileName() + ":" << reason;
-            };
-        // The workers take turns, because packages of the same kind are next to each other
-        for (int i = worker; i < jobs.size() && !isCanceled(); i += WORKER_COUNT) {
-            emit packageStarted(i);
-            try {
-                const rlupk::DecryptResult result = rlupk::decryptFile(QFileInfo(jobs[i].input).filesystemFilePath(),
-                    QFileInfo(jobs[i].output).filesystemFilePath(), keys, isCanceled);
-                if (result != rlupk::DecryptResult::Decrypted && result != rlupk::DecryptResult::Canceled) {
-                    logFailure(i, describe(result));
-                }
-                emit packageFinished(i, result == rlupk::DecryptResult::Decrypted, describe(result));
-            }
-            catch (const std::exception& e) {
-                const QString reason = QString::fromLocal8Bit(e.what());
-                logFailure(i, reason);
-                emit packageFinished(i, false, reason);
-            }
-        }
-        };
-
-    mWorkers.clear();
-    mActiveWorkers = WORKER_COUNT;
-    for (int worker = 0; worker < WORKER_COUNT; ++worker) {
-        mWorkers.emplace_back(QThread::create(work, worker));
-        connect(mWorkers.back().get(), &QThread::finished, this, &RLUPKToolWidget::onWorkerFinished);
-        mWorkers.back()->start();
-    }
+    mProgress.setRange(0, int(mRunning.size()));
+    mProgress.setValue(0);
     updateState();
 }
 
-void RLUPKToolWidget::onPackageFinished(int index, bool decrypted, const QString& result) {
+void RLUPKToolWidget::onPackageFinished(int index, const QString& result) {
     mRunning[index]->setText(ResultColumn, result);
-    mDecryptedCount += decrypted ? 1 : 0;
-    ++mFinishedCount;
-    mProgress.setValue(mFinishedCount);
+    mProgress.setValue(mProgress.value() + 1);
 }
 
-void RLUPKToolWidget::onWorkerFinished() {
-    if (--mActiveWorkers > 0) {
-        return;
-    }
-    bool canceled = false;
+void RLUPKToolWidget::onDecryptionFinished(int decryptedCount) {
     for (QTreeWidgetItem* item : mRunning) {
         if (item->text(ResultColumn) == QUEUED) {
             item->setText(ResultColumn, CANCELED);
         }
-        canceled |= item->text(ResultColumn) == CANCELED;
     }
-    qCInfo(pluginLog).noquote() << QString("Decryption %1, %2 of %3 packages successfully decrypted")
-        .arg(canceled ? "canceled" : "complete").arg(mDecryptedCount).arg(mRunning.size());
-    mSummary = QString("Decrypted %1 of %2 packages").arg(mDecryptedCount).arg(mRunning.size());
+    mSummary = QString("Decrypted %1 of %2 packages").arg(decryptedCount).arg(mRunning.size());
     mRunning.clear();
     updateState();
 }
 
-// Does not wait for them.
-void RLUPKToolWidget::stopWorkers() {
-    for (const auto& worker : mWorkers) {
-        worker->requestInterruption();
-    }
-}
-
 // ---------- state ----------
-
-bool RLUPKToolWidget::isRunning() const {
-    return !mRunning.isEmpty();
-}
 
 // Enables what can be used, and says what is missing.
 void RLUPKToolWidget::updateState() {
-    const bool running = isRunning();
+    const bool running = mDecryptor.isRunning();
     for (QWidget* widget : std::initializer_list<QWidget*>{ &mFolderEdit, &mFolderButton, &mCheckButton,
         &mUncheckButton, &mKeysEdit, &mLoadKeysButton, &mOutputEdit, &mOutputButton }) {
         widget->setEnabled(!running);
@@ -466,7 +367,7 @@ void RLUPKToolWidget::updateState() {
     for (const QTreeWidgetItem* item : packages) {
         inputSize += item->data(SizeColumn, BYTES_ROLE).toLongLong();
     }
-    mEstimate.setText(count > 0 ? "Estimated output size: " + QLocale().formattedDataSize(estimateOutputSize(inputSize, count), 1) : QString());
+    mEstimate.setText(count > 0 ? "Estimated output size: " + QLocale().formattedDataSize(Decryptor::estimateOutputSize(inputSize, count), 1) : QString());
 
     const ParsedKeys parsed = parseKeys(mKeysEdit.toPlainText());
     QString missing;
