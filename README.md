@@ -57,6 +57,8 @@ const bool isSupported = QMetaObject::invokeMethod(rlupkTool, "decrypt", Q_RETUR
 - `isSupported` is false for versions of RLUPKTool without `decrypt`.
 - `error` is empty if decryption started. Otherwise, it can be shown to the user, for example that no key
   was entered.
+- `decryptionProblem` returns the same reason without starting anything, so it can be shown before a longer task that
+  decrypts packages later.
 - `decryptionFinished` always follows a start, even if the plugin is uninstalled in the meantime. It has the
   number of decrypted packages, the failures with their reasons, and whether decryption was canceled.
 - `cancelDecryption` cancels it.

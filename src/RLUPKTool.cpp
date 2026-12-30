@@ -47,12 +47,12 @@ void RLUPKTool::stop() {
 
 // ---------- for other plugins ----------
 
-QString RLUPKTool::decrypt(const QStringList& packages, const QString& outputFolder) {
+QString RLUPKTool::decryptionProblem() const {
     if (!mDecryptor) {
         return "RLUPKTool is not running";
     }
-    if (packages.isEmpty()) {
-        return "No packages to decrypt";
+    if (mDecryptor->isRunning()) {
+        return "RLUPKTool is already decrypting packages";
     }
     const ParsedKeys parsed = parseKeys(settings().value("keys").toString());
     if (parsed.badLine > 0) {
@@ -61,6 +61,18 @@ QString RLUPKTool::decrypt(const QStringList& packages, const QString& outputFol
     if (parsed.keys.empty()) {
         return "RLUPKTool has no key";
     }
+    return {};
+}
+
+QString RLUPKTool::decrypt(const QStringList& packages, const QString& outputFolder) {
+    const QString problem = decryptionProblem();
+    if (!problem.isEmpty()) {
+        return problem;
+    }
+    if (packages.isEmpty()) {
+        return "No packages to decrypt";
+    }
+    const ParsedKeys parsed = parseKeys(settings().value("keys").toString());
     if (!mDecryptor->start(packages, outputFolder, parsed.keys)) {
         return mDecryptor->errorString();
     }

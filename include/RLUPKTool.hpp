@@ -34,6 +34,10 @@ public:
     // case, decryptionFinished() follows. There is only one run at a time, including that of the tab.
     Q_INVOKABLE QString decrypt(const QStringList& packages, const QString& outputFolder);
 
+    // Why decrypt() cannot be used at the moment, or an empty string. So other plugins can tell users before they start
+    // something that decrypts later.
+    Q_INVOKABLE QString decryptionProblem() const;
+
     // Does not wait, decryptionFinished() still follows. Does not cancel what the tab decrypts.
     Q_INVOKABLE void cancelDecryption();
 
